@@ -642,9 +642,10 @@ export type ProfitabilityMonthPoint = {
   incomeCash: number
   expenseCash: number
   netCash: number
-  // Outstanding payable obligations as of the 1st of the month (carried debt),
+  // Outstanding payables and receivables as of the 1st of the month (carried debt),
   // reconstructed historically from settlement / payment dates.
   debt: number
+  receivablesStart: number
   // Account balance (sum across scoped accounts) as of the 1st of the month,
   // reconstructed historically by reversing balance movements since then.
   balanceStart: number

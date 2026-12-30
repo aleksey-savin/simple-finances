@@ -4,32 +4,45 @@ import { ChartContainer, ChartTooltip } from '#/components/ui/chart'
 import type { ChartConfig } from '#/components/ui/chart'
 import { formatMoney } from '#/lib/format'
 import type { ProfitabilityMonthPoint } from '#/types'
-import { basisValues } from '#/components/reports/utils'
-import type { ProfitabilityBasis } from '#/components/reports/utils'
+import {
+  basisLabels,
+  basisValues,
+  openingValues,
+} from '#/components/reports/utils'
+import type {
+  BasisValues,
+  ProfitabilityBasis,
+} from '#/components/reports/utils'
 
 export type { ProfitabilityBasis } from '#/components/reports/utils'
 
 const chartConfig = {
-  income: { label: 'Доход', color: 'var(--chart-1)' },
-  expense: { label: 'Расход', color: 'var(--chart-3)' },
+  income: { label: 'Доходы', color: 'var(--chart-1)' },
+  expense: { label: 'Расходы', color: 'var(--chart-3)' },
   net: { label: 'Сальдо за месяц', color: 'var(--chart-4)' },
+  receivablesStart: { label: 'Дебиторка на 1-е', color: 'var(--warning-text)' },
   debt: { label: 'Долг на 1-е', color: 'var(--destructive)' },
-  balance: { label: 'Баланс на 1-е', color: 'var(--chart-2)' },
-  netStart: { label: 'Сальдо на 1-е', color: 'var(--chart-5)' },
+  balanceStart: { label: 'Баланс на 1-е', color: 'var(--chart-2)' },
+  netStart: { label: 'Остаток на 1-е', color: 'var(--chart-5)' },
 } satisfies ChartConfig
 
-type ChartDatum = {
-  label: string
-  incomeActual: number
-  incomePlanned: number
-  expenseActual: number
-  expensePlanned: number
-  net: number
-  debt: number
-  balanceStart: number
-  netStart: number
-  isForecast: boolean
+const lineKeys = [
+  'net',
+  'receivablesStart',
+  'debt',
+  'balanceStart',
+  'netStart',
+] as const
+
+function lineMark(key: (typeof lineKeys)[number]): SeriesMark {
+  return key === 'debt' || key === 'receivablesStart' ? 'line-dashed' : 'line'
 }
+
+type ChartDatum = BasisValues &
+  ReturnType<typeof openingValues> & {
+    label: string
+    isForecast: boolean
+  }
 
 function compactMoney(value: number) {
   return new Intl.NumberFormat('ru-RU', {
@@ -101,81 +114,52 @@ function ReportTooltip({
           <span className="text-muted-foreground"> · прогноз</span>
         ) : null}
       </div>
-      <TooltipRow
-        label={d.isForecast ? 'Доход (факт)' : 'Доход'}
-        value={d.incomeActual}
-        mark="bar"
-        color={chartConfig.income.color}
-        className="text-accent-text"
-      />
-      {d.incomePlanned > 0 ? (
+      {(['income', 'expense'] as const).map((key) => {
+        const planned = key === 'income' ? d.incomePlanned : d.expensePlanned
+        const actual = key === 'income' ? d.incomeActual : d.expenseActual
+        return (
+          <div key={key}>
+            <TooltipRow
+              {...chartConfig[key]}
+              value={d[key]}
+              mark="bar"
+              className={key === 'income' ? 'text-accent-text' : undefined}
+            />
+            {planned > 0 && (
+              <div className="text-right text-muted-foreground tabular-nums">
+                {formatMoney(actual)} + {formatMoney(planned)} (план)
+              </div>
+            )}
+          </div>
+        )
+      })}
+      {lineKeys.map((key) => (
         <TooltipRow
-          label="Доход (план)"
-          value={d.incomePlanned}
-          mark="bar-planned"
-          color={chartConfig.income.color}
-          className="text-accent-text"
+          key={key}
+          {...chartConfig[key]}
+          value={d[key]}
+          mark={lineMark(key)}
+          className={key === 'debt' ? 'text-destructive' : undefined}
         />
-      ) : null}
-      <TooltipRow
-        label={d.isForecast ? 'Расход (факт)' : 'Расход'}
-        value={d.expenseActual}
-        mark="bar"
-        color={chartConfig.expense.color}
-      />
-      {d.expensePlanned > 0 ? (
-        <TooltipRow
-          label="Расход (план)"
-          value={d.expensePlanned}
-          mark="bar-planned"
-          color={chartConfig.expense.color}
-        />
-      ) : null}
-      <TooltipRow
-        label="Сальдо за месяц"
-        value={d.net}
-        mark="line"
-        color={chartConfig.net.color}
-      />
-      <TooltipRow
-        label="Баланс на 1-е"
-        value={d.balanceStart}
-        mark="line"
-        color={chartConfig.balance.color}
-      />
-      <TooltipRow
-        label="Долг на 1-е"
-        value={d.debt}
-        mark="line-dashed"
-        color={chartConfig.debt.color}
-        className="text-destructive"
-      />
-      <TooltipRow
-        label="Сальдо на 1-е"
-        value={d.netStart}
-        mark="line"
-        color={chartConfig.netStart.color}
-      />
+      ))}
     </div>
   )
 }
 
-function ChartLegend({ hasPlanned }: { hasPlanned: boolean }) {
+function ChartLegend({
+  hasPlanned,
+  basis,
+}: {
+  hasPlanned: boolean
+  basis: ProfitabilityBasis
+}) {
   const items: {
     mark: SeriesMark
     color: string
     label: string
   }[] = [
-    {
-      mark: 'bar',
-      color: chartConfig.income.color,
-      label: 'Доход',
-    },
-    {
-      mark: 'bar',
-      color: chartConfig.expense.color,
-      label: 'Расход',
-    },
+    { mark: 'bar', ...chartConfig.income },
+    { mark: 'bar', ...chartConfig.expense },
     ...(hasPlanned
       ? [
           {
@@ -185,30 +169,12 @@ function ChartLegend({ hasPlanned }: { hasPlanned: boolean }) {
           },
         ]
       : []),
-    {
-      mark: 'line',
-      color: chartConfig.net.color,
-      label: 'Сальдо за месяц',
-    },
-    {
-      mark: 'line',
-      color: chartConfig.balance.color,
-      label: 'Баланс на 1-е',
-    },
-    {
-      mark: 'line-dashed',
-      color: chartConfig.debt.color,
-      label: 'Долг на 1-е',
-    },
-    {
-      mark: 'line',
-      color: chartConfig.netStart.color,
-      label: 'Сальдо на 1-е',
-    },
+    ...lineKeys.map((key) => ({ mark: lineMark(key), ...chartConfig[key] })),
   ]
 
   return (
     <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      <li className="font-medium">{basisLabels[basis]}</li>
       {items.map((item) => (
         <li key={item.label} className="flex items-center gap-2">
           <SeriesSwatch mark={item.mark} color={item.color} />
@@ -230,14 +196,8 @@ export function ProfitabilityChart({
     const v = basisValues(point, basis)
     return {
       label: point.label,
-      incomeActual: v.incomeActual,
-      incomePlanned: v.incomePlanned,
-      expenseActual: v.expenseActual,
-      expensePlanned: v.expensePlanned,
-      net: v.net,
-      debt: point.debt,
-      balanceStart: point.balanceStart,
-      netStart: point.balanceStart - point.debt,
+      ...v,
+      ...openingValues(point),
       isForecast: point.isForecast,
     }
   })
@@ -296,38 +256,23 @@ export function ProfitabilityChart({
             fillOpacity={0.4}
             maxBarSize={36}
           />
-          <Line
-            dataKey="net"
-            type="monotone"
-            stroke="var(--color-net)"
-            strokeWidth={2}
-            dot={false}
-          />
-          <Line
-            dataKey="debt"
-            type="monotone"
-            stroke="var(--color-debt)"
-            strokeWidth={2}
-            strokeDasharray="4 4"
-            dot={false}
-          />
-          <Line
-            dataKey="balanceStart"
-            type="monotone"
-            stroke="var(--color-balance)"
-            strokeWidth={2}
-            dot={false}
-          />
-          <Line
-            dataKey="netStart"
-            type="monotone"
-            stroke="var(--color-netStart)"
-            strokeWidth={2}
-            dot={false}
-          />
+          {lineKeys.map((key) => (
+            <Line
+              key={key}
+              dataKey={key}
+              name={chartConfig[key].label}
+              type="monotone"
+              stroke={chartConfig[key].color}
+              strokeWidth={2}
+              strokeDasharray={
+                lineMark(key) === 'line-dashed' ? '4 4' : undefined
+              }
+              dot={false}
+            />
+          ))}
         </ComposedChart>
       </ChartContainer>
-      <ChartLegend hasPlanned={hasPlanned} />
+      <ChartLegend basis={basis} hasPlanned={hasPlanned} />
     </>
   )
 }

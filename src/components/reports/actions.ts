@@ -19,6 +19,7 @@ import {
   invoiceBalanceSign,
   toMoneyCents,
 } from '#/lib/invoice-payment'
+import { openingObligations } from './utils'
 import { ruleOccurrencesInMonth } from '#/components/recurring/utils'
 import { resolveScopedAccountIds } from '#/lib/company-scope'
 import type {
@@ -313,29 +314,6 @@ export const fetchProfitabilityReport = createServerFn()
       else plannedExpenseCashCents += outstandingCents
     }
 
-    // ── Carried debt at the 1st of each month ────────────────────────────────
-    // Outstanding payable obligations as of `at`, reconstructed from when each
-    // settlement / manual payment actually happened.
-
-    const payableInvoices = cashInvoices.filter((inv) => inv.kind === 'payable')
-
-    const debtAt = (at: Date) => {
-      let cents = 0
-      for (const inv of payableInvoices) {
-        if (new Date(inv.createdAt) >= at) continue
-        if (inv.paidAt && new Date(inv.paidAt) < at) continue
-
-        let settledBefore = 0
-        for (const s of inv.settlements) {
-          if (new Date(s.settledAt) < at)
-            settledBefore += toMoneyCents(s.amount)
-        }
-        const outstanding = toMoneyCents(inv.amount) - settledBefore
-        if (outstanding > 0) cents += outstanding
-      }
-      return fromMoneyCents(cents)
-    }
-
     // ── Account balance at the 1st of each month ─────────────────────────────
     // The stored balance is the value as of now; reconstruct each month's
     // opening balance by reversing every balance movement dated on/after the
@@ -390,7 +368,7 @@ export const fetchProfitabilityReport = createServerFn()
         incomeCash: fromMoneyCents(b.incomeCashCents),
         expenseCash: fromMoneyCents(b.expenseCashCents),
         netCash: fromMoneyCents(b.incomeCashCents - b.expenseCashCents),
-        debt: debtAt(date),
+        ...openingObligations(cashInvoices, date),
         balanceStart: balanceAt(date),
         isForecast,
         plannedIncomeAccrual: isForecast

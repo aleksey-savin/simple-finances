@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 
 import { DataTableColumnHeader } from '#/components/ui/data-table'
@@ -5,6 +6,7 @@ import { formatMoney } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import type { ProfitabilityMonthPoint } from '#/types'
 
+import { basisLabels, basisValues, openingValues } from './utils'
 import type { ReportBreakdownSelection } from './breakdown-sheet'
 
 function Money({ value, className }: { value: number; className?: string }) {
@@ -15,38 +17,37 @@ function Money({ value, className }: { value: number; className?: string }) {
   )
 }
 
-type Variant = 'income' | 'expense' | 'net' | 'debt' | 'plain'
+function Equation({
+  left,
+  operator,
+  right,
+  result,
+}: {
+  left: ReactNode
+  operator: '−' | '+'
+  right: ReactNode
+  result: ReactNode
+}) {
+  return (
+    <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+      {left}
+      <span className="text-muted-foreground">{operator}</span>
+      {right}
+      <span className="text-muted-foreground">=</span>
+      <span className="min-w-[11ch] text-right font-medium">{result}</span>
+    </div>
+  )
+}
+
+type Variant = 'income' | 'expense' | 'net' | 'debt'
 
 function variantClass(variant: Variant, value: number) {
   if (variant === 'income') return 'text-accent-text'
-  if (variant === 'debt') return value > 0 ? 'text-destructive' : undefined
+  if (variant === 'debt') return value < 0 ? 'text-destructive' : undefined
   if (variant === 'net') {
     return value > 0 ? 'text-accent-text' : undefined
   }
   return undefined
-}
-
-// Displayed value folds the current-month forecast into the realized totals.
-const cash = {
-  income: (p: ProfitabilityMonthPoint) => p.incomeCash + p.plannedIncomeCash,
-  expense: (p: ProfitabilityMonthPoint) => p.expenseCash + p.plannedExpenseCash,
-  net: (p: ProfitabilityMonthPoint) =>
-    p.incomeCash + p.plannedIncomeCash - (p.expenseCash + p.plannedExpenseCash),
-}
-const accrual = {
-  income: (p: ProfitabilityMonthPoint) =>
-    p.incomeAccrual + p.plannedIncomeAccrual,
-  expense: (p: ProfitabilityMonthPoint) =>
-    p.expenseAccrual + p.plannedExpenseAccrual,
-  net: (p: ProfitabilityMonthPoint) =>
-    p.incomeAccrual +
-    p.plannedIncomeAccrual -
-    (p.expenseAccrual + p.plannedExpenseAccrual),
-}
-
-type Figure = {
-  basis: ReportBreakdownSelection['basis']
-  kind: ReportBreakdownSelection['kind']
 }
 
 export type ProfitabilityColumnsOptions = {
@@ -58,50 +59,58 @@ export function buildProfitabilityColumns({
   months,
   onSelect,
 }: ProfitabilityColumnsOptions): ColumnDef<ProfitabilityMonthPoint, unknown>[] {
-  function moneyColumn(
-    id: string,
+  function resultColumn(
+    basis: ReportBreakdownSelection['basis'],
     title: string,
-    accessor: (p: ProfitabilityMonthPoint) => number,
-    variant: Variant,
-    figure?: Figure,
   ): ColumnDef<ProfitabilityMonthPoint, unknown> {
     return {
-      id,
-      accessorFn: accessor,
+      id: basis,
+      accessorFn: (point) => basisValues(point, basis).net,
       header: ({ column }) => (
         <DataTableColumnHeader
           column={column}
-          title={title}
+          title={`${title} · доходы − расходы = сальдо`}
           className="w-full justify-end"
         />
       ),
       cell: ({ row }) => {
-        const value = accessor(row.original)
-        const money = (
-          <Money value={value} className={variantClass(variant, value)} />
-        )
-        if (!figure || !onSelect) {
-          return <div className="text-right">{money}</div>
-        }
-        return (
-          <div className="text-right">
+        const point = row.original
+        const values = basisValues(point, basis)
+        function figure(kind: ReportBreakdownSelection['kind'], name: string) {
+          const value = values[kind]
+          const label = `${name} (${title}) · ${point.label}`
+          const money = (
+            <Money value={value} className={variantClass(kind, value)} />
+          )
+          if (!onSelect) return money
+          return (
             <button
               type="button"
-              className="cursor-pointer underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+              title={label}
+              aria-label={`${label}, ${formatMoney(value)}`}
+              className="cursor-pointer underline-offset-2 hover:underline focus-visible:underline"
               onClick={() =>
                 onSelect({
-                  basis: figure.basis,
-                  kind: figure.kind,
-                  month: row.original.month,
+                  basis,
+                  kind,
+                  month: point.month,
                   months,
-                  label: `${title} · ${row.original.label}`,
+                  label,
                   expectedTotal: value,
                 })
               }
             >
               {money}
             </button>
-          </div>
+          )
+        }
+        return (
+          <Equation
+            left={figure('income', 'Доходы')}
+            operator="−"
+            right={figure('expense', 'Расходы')}
+            result={figure('net', 'Сальдо')}
+          />
         )
       },
     }
@@ -123,40 +132,53 @@ export function buildProfitabilityColumns({
         </span>
       ),
     },
-    moneyColumn('incomeCash', 'Доход (факт)', cash.income, 'income', {
-      basis: 'cash',
-      kind: 'income',
-    }),
-    moneyColumn('expenseCash', 'Расход (факт)', cash.expense, 'expense', {
-      basis: 'cash',
-      kind: 'expense',
-    }),
-    moneyColumn('netCash', 'Сальдо (факт)', cash.net, 'net', {
-      basis: 'cash',
-      kind: 'net',
-    }),
-    moneyColumn('incomeAccrual', 'Доход (начисл.)', accrual.income, 'income', {
-      basis: 'accrual',
-      kind: 'income',
-    }),
-    moneyColumn(
-      'expenseAccrual',
-      'Расход (начисл.)',
-      accrual.expense,
-      'expense',
-      { basis: 'accrual', kind: 'expense' },
-    ),
-    moneyColumn('netAccrual', 'Сальдо (начисл.)', accrual.net, 'net', {
-      basis: 'accrual',
-      kind: 'net',
-    }),
-    moneyColumn('debt', 'Долг на 1-е', (p) => p.debt, 'debt'),
-    moneyColumn('balanceStart', 'Баланс на 1-е', (p) => p.balanceStart, 'net'),
-    moneyColumn(
-      'netStart',
-      'Сальдо на 1-е',
-      (p) => p.balanceStart - p.debt,
-      'net',
-    ),
+    resultColumn('cash', basisLabels.cash),
+    resultColumn('accrual', basisLabels.accrual),
+    {
+      accessorKey: 'receivablesStart',
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title="Дебиторка на 1-е"
+          className="w-full justify-end"
+        />
+      ),
+      cell: ({ getValue }) => {
+        const value = getValue<number>()
+        return (
+          <div className="text-right">
+            <Money value={value} className={variantClass('net', value)} />
+          </div>
+        )
+      },
+    },
+    {
+      id: 'netStart',
+      accessorFn: (p) => openingValues(p).netStart,
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title="Долг + Баланс = Остаток на 1-е"
+          className="w-full justify-end"
+        />
+      ),
+      cell: ({ row, getValue }) => {
+        const { debt, balanceStart } = openingValues(row.original)
+        const net = getValue<number>()
+        return (
+          <Equation
+            left={<Money value={debt} className={variantClass('debt', debt)} />}
+            operator="+"
+            right={
+              <Money
+                value={balanceStart}
+                className={variantClass('net', balanceStart)}
+              />
+            }
+            result={<Money value={net} className={variantClass('net', net)} />}
+          />
+        )
+      },
+    },
   ]
 }
