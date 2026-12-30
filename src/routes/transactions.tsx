@@ -1,4 +1,4 @@
-import { InvoiceItem, InvoiceSummary } from '#/components/invoices'
+import { InvoiceItem } from '#/components/invoices'
 import { Button } from '#/components/ui/button'
 import { Calendar } from '#/components/ui/calendar'
 import {
@@ -66,12 +66,7 @@ import {
 } from '#/components/tags/actions'
 import type { TagItem } from '#/components/ui/tag-picker'
 import { TagSummaryPanel } from '#/components/ui/tag-summary-panel'
-import type {
-  AccountTransfer,
-  Invoice,
-  TagsMap,
-  TransactionFeedItem,
-} from '#/types'
+import type { AccountTransfer, TagsMap, TransactionFeedItem } from '#/types'
 
 const transactionsSearchSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -114,8 +109,12 @@ function App() {
     searchParams.unallocated,
   )
 
-  const feed: TransactionFeedItem[] = [...invoices, ...transfers].sort(
-    (a, b) => getTransactionTime(b) - getTransactionTime(a),
+  const feed = useMemo<TransactionFeedItem[]>(
+    () =>
+      [...invoices, ...transfers].sort(
+        (a, b) => getTransactionTime(b) - getTransactionTime(a),
+      ),
+    [invoices, transfers],
   )
 
   // Accounts with more than one member are considered shared
@@ -513,11 +512,6 @@ function App() {
           </Link>
         </Button>
       </PageHeader>
-
-      {/* ── Summary cards ──────────────────────────────────────────────────── */}
-      <div className="mb-4">
-        <InvoiceSummary feed={filteredFeed.filter(isInvoiceItem)} />
-      </div>
 
       <TagSummaryPanel totals={tagTotals} className="mb-4" />
 
@@ -938,10 +932,6 @@ function formatDayTotal(value: number) {
 
 function isTransferItem(item: TransactionFeedItem): item is AccountTransfer {
   return item.kind === 'transfer'
-}
-
-function isInvoiceItem(item: TransactionFeedItem): item is Invoice {
-  return item.kind !== 'transfer'
 }
 
 function getTransactionTime(item: TransactionFeedItem) {
